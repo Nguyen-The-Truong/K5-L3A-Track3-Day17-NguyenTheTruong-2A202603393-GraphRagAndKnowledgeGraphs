@@ -17,7 +17,7 @@ import re
 from .crawl import load_pages
 
 _HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
-_FENCE = re.compile(r"^```")
+_FENCE = re.compile(r"^\s*(```+|~~~+)")
 
 
 def fixed_chunks(page: dict, size: int = 1200, overlap: int = 200) -> list[dict]:
@@ -45,8 +45,119 @@ def heading_chunks(page: dict, max_chars: int = 2000) -> list[dict]:
         most ~max_chars, each piece keeping the same breadcrumb.
       * Chunk text = breadcrumb + "\\n\\n" + body. Use _chunk() to build the dict.
     """
-    # Part 2 — TODO: walk the lines, track the heading path, flush a chunk per section
-    raise NotImplementedError("TODO(Part 2): walk the lines, track the heading path, flush a chunk per section")
+    title = page["title"].strip()
+    markdown = page["markdown"]
+
+    chunks: list[dict] = []
+    stack: list[tuple[int, str]] = []
+    buf: list[str] = []
+    fence_marker: str | None = None
+    seen_h1 = False
+
+    def flush():
+        nonlocal buf
+        body = "\n".join(buf).strip()
+        buf = []
+        if not body:
+            return
+        # Bỏ qua phần rác trước H1 nếu chỉ gồm các dòng '-' hoặc khoảng trắng
+        if not seen_h1 and all(line.strip() in ("", "-") for line in body.splitlines()):
+            return
+
+        parts = [title] + [item[1] for item in stack]
+        breadcrumb = " > ".join(parts)
+
+        # Trừ độ dài breadcrumb + "\n\n" để tổng độ dài chunk nằm gọn trong max_chars
+        body_limit = max(200, max_chars - len(breadcrumb) - 2)
+        for piece in _split_long_body(body, body_limit):
+            text = f"{breadcrumb}\n\n{piece}"
+            chunks.append(_chunk(page, len(chunks), breadcrumb, text))
+
+    for line in markdown.splitlines():
+        m_fence = _FENCE.match(line)
+        if m_fence:
+            marker_char = m_fence.group(1)[0]
+            marker_len = len(m_fence.group(1))
+            if fence_marker is None:
+                fence_marker = marker_char * marker_len
+            elif line.lstrip().startswith(fence_marker):
+                fence_marker = None
+            buf.append(line)
+            continue
+
+        if fence_marker is None:
+            m_head = _HEADING.match(line)
+            if m_head:
+                level = len(m_head.group(1))
+                heading_text = m_head.group(2).strip()
+
+                if level == 1:
+                    flush()
+                    seen_h1 = True
+                    continue
+
+                flush()
+                while stack and stack[-1][0] >= level:
+                    stack.pop()
+                stack.append((level, heading_text))
+                continue
+
+        buf.append(line)
+
+    flush()
+    return chunks
+
+
+def _split_long_body(body: str, limit: int) -> list[str]:
+    """Tách body vượt quá limit theo dòng trống, giữ nguyên vẹn các khối code fence."""
+    if len(body) <= limit:
+        return [body]
+
+    blocks: list[str] = []
+    cur_lines: list[str] = []
+    fence_marker: str | None = None
+
+    for line in body.splitlines():
+        m_fence = _FENCE.match(line)
+        if m_fence:
+            marker = m_fence.group(1)[0] * len(m_fence.group(1))
+            if fence_marker is None:
+                fence_marker = marker
+            elif line.lstrip().startswith(fence_marker):
+                fence_marker = None
+            cur_lines.append(line)
+            continue
+
+        # Chỉ tách block ở dòng trống khi KHÔNG nằm trong code fence
+        if fence_marker is None and not line.strip():
+            if cur_lines:
+                blocks.append("\n".join(cur_lines).strip())
+                cur_lines = []
+        else:
+            cur_lines.append(line)
+
+    if cur_lines:
+        blocks.append("\n".join(cur_lines).strip())
+
+    pieces: list[str] = []
+    cur: list[str] = []
+    cur_len = 0
+
+    for blk in blocks:
+        if not blk:
+            continue
+        added = len(blk) if not cur else len(blk) + 2
+        if cur and cur_len + added > limit:
+            pieces.append("\n\n".join(cur))
+            cur = [blk]
+            cur_len = len(blk)
+        else:
+            cur.append(blk)
+            cur_len += added
+
+    if cur:
+        pieces.append("\n\n".join(cur))
+    return pieces or [body]
 
 
 def _chunk(page: dict, i: int, breadcrumb: str, text: str) -> dict:

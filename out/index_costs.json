@@ -1,0 +1,13 @@
+{
+  "wiki": {
+    "pages": 110,
+    "topics": 22,
+    "duplicates": 16,
+    "conflict_lines": 21,
+    "calls": 122,
+    "input_tokens": 174472,
+    "output_tokens": 40360,
+    "llm_seconds": 432.4,
+    "cost_usd": 0.0909
+  }
+}
