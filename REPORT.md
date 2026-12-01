@@ -56,11 +56,11 @@ Chi phí index (`out/index_costs.json`): 122 lời gọi (100 fast + 22 strong),
 
 ## 5. Knowledge graph
 
-659 node, 2.467 cạnh; 357 triple hợp lệ từ 91/110 trang. Trong 19 trang không có triple, 9 trang `examples-*` rất ngắn (105 đến 297 ký tự); 10 trang còn lại chưa rõ nguyên nhân (LLM không trích được, hoặc triple đều bị bộ lọc loại).
+659 node, 2.467 cạnh; 357 triple hợp lệ từ 91/110 trang. Với cả 19 trang không có triple, LLM đều trả về đúng chuỗi `[]` (không phải JSON bị cắt cụt hay bị bộ lọc loại; kiểm tra lại trên phản hồi đã cache): 9 trang `examples-*` rất ngắn (105 đến 297 ký tự) và 10 trang dài hơn (249 đến 9.116 ký tự, gồm cả `deprecation-process` và `neo4j-tutorial`), cho thấy model lite khá dè dặt khi trích.
 
 - **Node theo loại:** Symbol 266, Page 110, Option 82, Feature 54, Method 36, Library 28, Value 24, Component 18, Object 12, Event 12, Section 11, Mode 6.
 - **Cạnh theo lớp:** deterministic 1.252 (`MENTIONS`, `LINKS_TO`, `MEMBER_OF`, `IN_SECTION`, `NEXT`); derived 858 (`MENTIONED_IN`, `RELATED`); llm 357 (`CONFIGURED_BY` 129, `PART_OF` 90, `REQUIRES` 82, `DEFAULT_IS` 27, `INCOMPATIBLE_WITH` 9, `ALTERNATIVE_TO` 8, `REPLACED_BY` 7, `IGNORES` 5).
-- **Tỉ lệ triple bị loại:** không báo cáo theo phần trăm, vì quá trình trích bị gián đoạn và dùng lại cache nên `REJECTED_STATS` chỉ đếm lượt chạy sau cùng.
+- **Tỉ lệ triple bị loại:** chạy lại `extract_triples` trên 110 trang từ phản hồi đã cache (0 lời gọi mới) cho 357/357 triple được giữ: **sai ontology 0%, sai evidence 0%**, không có phần tử sai định dạng. Nghĩa là bộ lọc không loại triple nào; các triple model đưa ra đều đúng ontology và có evidence xuất hiện trong trang, nhưng như triple sai bên dưới cho thấy, bộ lọc không bắt được lỗi về ngữ nghĩa.
 - **3 triple hữu ích:** `map mode -[REQUIRES]-> Leaflet` [about-security] (phụ thuộc nằm rải ở trang bảo mật); `3D View -[INCOMPATIBLE_WITH]-> map mode` [3d-view] (ràng buộc kết hợp tính năng); `bind -[REPLACED_BY]-> on` [events-basics] (API thay thế, hữu ích cho migration).
 - **1 triple sai lọt lưới:** `GraphNexus.create -[REQUIRES]-> Chart` [api] (hoặc `link-aggregation -[REQUIRES]-> aggregateLinks`). `evidence_ok` chỉ kiểm tra chuỗi trích dẫn có trong trang, không kiểm tra ngữ nghĩa, nên kiểu trả về hoặc việc kích hoạt sự kiện bị gán nhầm thành `REQUIRES`.
 
