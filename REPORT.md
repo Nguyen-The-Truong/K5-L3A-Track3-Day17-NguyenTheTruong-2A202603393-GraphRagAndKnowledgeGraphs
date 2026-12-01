@@ -72,35 +72,36 @@ Chi phí index (`out/index_costs.json`): 122 lời gọi (100 fast + 22 strong),
 
 ## 7. Benchmark
 
-Từ `out/benchmark.md` (25 câu; generator và judge đều `gemini-3.5-flash-lite`). `wiki` có 23/25 và `graph` 15/25 câu hợp lệ; `hybrid` chưa chạy.
+Từ `out/benchmark.md`: đủ 6 hệ thống × 25 câu = 150 lượt, 0 lỗi (generator và judge đều `gemini-3.5-flash-lite`).
 
 | system | accuracy | gold-page recall | latency (s) | LLM calls | tokens in / out | cost / q (USD) | errors |
 |---|---|---|---|---|---|---|---|
 | closed_book | 34% | 0% | 2.22 | 1.0 | 41 / 74 | 0.0002 | 0 |
 | flat | 96% | 93% | 2.15 | 1.0 | 1057 / 68 | 0.0005 | 0 |
 | agentic | 98% | 92% | 5.10 | 2.2 | 1965 / 95 | 0.0005 | 0 |
-| wiki | 76% | 100% | 3.17 | 1.0 | 1911 / 52 | 0.0007 | 0 |
-| graph | 87% | 90% | 4.18 | 1.0 | 2551 / 46 | 0.0009 | 0 |
+| wiki | 78% | 100% | 3.03 | 1.0 | 1899 / 56 | 0.0007 | 0 |
+| graph | 76% | 78% | 3.52 | 1.0 | 2403 / 46 | 0.0008 | 0 |
+| hybrid | 88% | 98% | 1.71 | 1.0 | 2606 / 52 | 0.0009 | 0 |
 
-| loại câu | closed_book | flat | agentic | wiki | graph |
-|---|---|---|---|---|---|
-| aggregation (n=2) | 0% | 75% | 100% | 75% | 50% |
-| conflict (n=1) | 50% | 50% | 50% | 100% | 50% |
-| cross_component (n=3) | 17% | 100% | 100% | 33% | 100% |
-| multi_hop (n=4) | 38% | 100% | 100% | 100% | 100% |
-| single_hop (n=13) | 38% | 100% | 100% | 73% | 90% |
-| unanswerable (n=2) | 50% | 100% | 100% | 100% | – |
+| loại câu | closed_book | flat | agentic | wiki | graph | hybrid |
+|---|---|---|---|---|---|---|
+| aggregation (n=2) | 0% | 75% | 100% | 75% | 75% | 50% |
+| conflict (n=1) | 50% | 50% | 50% | 100% | 50% | 50% |
+| cross_component (n=3) | 17% | 100% | 100% | 33% | 67% | 100% |
+| multi_hop (n=4) | 38% | 100% | 100% | 100% | 38% | 75% |
+| single_hop (n=13) | 38% | 100% | 100% | 77% | 88% | 96% |
+| unanswerable (n=2) | 50% | 100% | 100% | 100% | 100% | 100% |
 
-Chi phí index một lần: wiki 122 lời gọi, 0,0909 USD; graph 110 lời gọi, 0,1137 USD.
+Chi phí index một lần: wiki 122 lời gọi, 0,0909 USD; graph 110 lời gọi, 0,1137 USD. Độ trễ trong bảng không so sánh trực tiếp được giữa các hệ thống vì lượt chạy lại dùng cache sẽ phát lại độ trễ đã ghi.
 
-1. **Thắng theo loại.** `wiki` thắng `conflict` (q11 = 1,0; flat, agentic, graph đều 0,5 vì chọn một phía), nhờ biên soạn đặt facts nhiều trang cạnh nhau và sinh dòng `CONFLICT` (mục 4), nhưng nhóm này chỉ có một câu nên không khái quát được. Ở `cross_component`, flat, agentic và graph đạt 100% còn `wiki` 33% (q09 và q14 đều 0; q09 wiki trả lời "The documentation does not cover this"); nguyên nhân có thể là tổng hợp theo chủ đề làm mất chi tiết giữa các thành phần, đây mới là giả thuyết.
-2. **Recall và accuracy.** Không giải thích hoàn toàn. `wiki` recall 100% nhưng accuracy 76%: q04, q22, q09 có recall 1,0 mà vẫn trả lời "không có trong tài liệu". Recall của wiki lấy từ các `[slug]` trong ngữ cảnh, trung bình 12,1 trang mỗi câu so với 3,5 của flat, nên bị thổi phồng. Ở q11, flat, agentic và graph lấy đủ hoặc gần đủ gold page nhưng chỉ đạt 0,5 vì chọn một phía.
-3. **Hoà vốn.** Chi phí mỗi câu của wiki (0,0007) và graph (0,0009) cao hơn flat (0,0005), token vào cũng nhiều hơn (1.911 và 2.551 so với 1.057), nên không có khoản tiết kiệm nào bù chi phí index (0,0909 và 0,1137 USD): không hoà vốn với số liệu này. Chỉ đổi nếu wiki/graph nén ngữ cảnh gọn hơn hẳn flat hoặc cho phép dùng model sinh rẻ hơn mà vẫn đúng.
+1. **Thắng theo loại.** `flat` và `agentic` dẫn đầu (96% và 98%). `wiki` thắng riêng nhóm `conflict` (q11 = 1,0 trong khi mọi hệ thống khác đều 0,5 vì chọn một phía), nhờ biên soạn đặt facts nhiều trang cạnh nhau và sinh dòng `CONFLICT` (mục 4), nhưng nhóm này chỉ có một câu nên không khái quát được. Ở `cross_component`, flat, agentic và hybrid đạt 100%, graph 67%, wiki 33% (q09 và q14 đều 0). Ở `multi_hop`, flat, agentic và wiki đạt 100%, hybrid 75%, graph chỉ 38%: `graph` trả lời "The documentation does not cover this" ở 8 câu (flat: 2), trong đó có q17 và q18 (multi_hop). Với q16 và q18, recall của graph bằng 0, nghĩa là ngữ cảnh GraphRAG không chứa gold page nào; vì sao đồ thị bỏ sót các trang này chưa được kiểm chứng (có thể do seed hoặc việc mở rộng không tới được trang đích, hoặc do 19 trang không có triple).
+2. **Recall và accuracy.** Chỉ giải thích được một phần. `graph` là ví dụ recall thấp (78%) đi cùng accuracy thấp (76%). Ngược lại `wiki` có recall 100% nhưng accuracy chỉ 78%: q04, q22 và q09 có recall 1,0 mà vẫn trả lời "không có trong tài liệu". Recall của wiki lấy từ các `[slug]` trong ngữ cảnh, trung bình 12,0 trang mỗi câu so với 3,5 của flat, nên bị thổi phồng. `hybrid` có recall 98% nhưng accuracy 88%: q07 và q17 có recall 1,0 mà vẫn trả lời "không có trong tài liệu". Ở q11, mọi hệ thống trừ wiki đều có đủ hoặc gần đủ gold page nhưng chỉ đạt 0,5 vì chọn một phía mâu thuẫn.
+3. **Điểm hoà vốn của wiki và graph.** Chi phí mỗi câu của wiki (0,0007 USD), graph (0,0008) và hybrid (0,0009) đều cao hơn flat (0,0005), token vào cũng nhiều hơn (1.899, 2.403 và 2.606 so với 1.057), trong khi accuracy lại thấp hơn. Vì không có khoản tiết kiệm nào trên từng câu để bù chi phí index (0,0909 và 0,1137 USD), không có điểm hoà vốn so với flat với số liệu này. Điều này chỉ thay đổi nếu wiki hoặc graph nén ngữ cảnh gọn hơn hẳn flat, hoặc cho phép dùng model sinh rẻ hơn mà vẫn giữ độ chính xác.
 4. **Kiểm tra tay 5 câu.** Đồng ý với judge **5/5** (4 câu chấm qua LLM judge: flat q10 = 1,0; graph q11 = 0,5; wiki q04 = 0 và q22 = 0; 1 câu là unanswerable wiki q24 chấm bằng đường tắt, không gọi LLM). Khi judge cùng model với generator có thể có hai thiên lệch: ưu ái câu của chính model (self-preference) và ưu tiên câu dài (verbosity); mẫu 5 câu quá nhỏ để phát hiện chúng.
-5. **Bootstrap** (1000 lần, CI 95% chênh accuracy so với flat, trên 14 câu có đủ cả 5 hệ thống). Chỉ `closed_book` kém flat có ý nghĩa (-0,68, CI [-0,86, -0,50]); các cặp còn lại đều chứa 0: agentic +0,04 [+0,00, +0,11], graph -0,07 [-0,21, +0,00], wiki -0,21 [-0,50, +0,04]. Chưa đủ bằng chứng để nói hệ nào hơn hệ nào.
+5. **Bootstrap** (1000 lần, CI 95% chênh accuracy so với flat, trên đủ 25 câu): `closed_book` -0,62 [-0,76, -0,46], `graph` -0,20 [-0,36, -0,06] và `wiki` -0,18 [-0,36, -0,02] đều kém flat có ý nghĩa thống kê. `hybrid` -0,08 [-0,18, +0,00] và `agentic` +0,02 [+0,00, +0,06] có khoảng chứa hoặc chạm 0, nên chưa đủ bằng chứng để nói khác flat.
 
-**Giới hạn.** 25 câu, một lần chạy; judge cùng model với generator; `graph` mới 15/25 câu, `hybrid` chưa chạy do hết quota Gemini miễn phí; ba lượt lỗi `429` (`wiki` q02, q13; `graph` q14) đã bị loại khỏi kết quả; giá token chỉ tham khảo.
+**Giới hạn.** Chỉ 25 câu (các nhóm `conflict`, `unanswerable`, `aggregation` chỉ có 1 đến 2 câu), một lần chạy; judge cùng model với generator (`gemini-3.5-flash-lite`, một model nhỏ); giá token chỉ tham khảo. Một số lượt bị lỗi `429` do hết quota Gemini miễn phí; các lượt đó đã bị xoá và chạy lại đến khi đủ 150 lượt hợp lệ. Không đạt điều kiện bonus "graph hoặc hybrid hơn flat từ 15 điểm phần trăm trở lên".
 
 ## 8. Khuyến nghị
 
-Với một bộ tài liệu SDK thật ở quy mô tương đương, tôi chọn flat RAG (heading chunking + BM25/RRF) làm mặc định: 96% accuracy ở 0,0005 USD mỗi câu, trong khi agentic chỉ hơn 2 điểm phần trăm (98%) nhưng gấp đôi số lời gọi LLM (2,2 so với 1,0). Tôi chỉ bổ sung wiki khi cần phát hiện mâu thuẫn (nhóm `conflict`, dù mới có một câu), còn graph chưa thấy lợi thế so với flat ở `cross_component` và `multi_hop` mà tốn thêm chi phí index và mỗi câu. Tôi sẽ đổi sang kiến trúc có lớp tổng hợp nếu tài liệu phình to hơn nhiều, có nhiều mâu thuẫn giữa các phiên bản SDK, hoặc cần thường xuyên trả lời câu hỏi tổng hợp trên toàn corpus.
+Với một bộ tài liệu SDK thật ở quy mô tương đương, tôi chọn flat RAG (heading chunking + BM25/RRF) làm mặc định: 96% accuracy ở 0,0005 USD mỗi câu. Agentic chỉ hơn 2 điểm phần trăm (98%, và chênh lệch này chưa có ý nghĩa thống kê) nhưng gấp đôi số lời gọi LLM (2,2 so với 1,0). Trên corpus này, wiki và graph đều kém flat có ý nghĩa (lần lượt -0,18 và -0,20) và tốn thêm cả chi phí index lẫn chi phí mỗi câu; thêm chunk vào graph (hybrid) kéo accuracy lên 88% nhưng vẫn chưa bằng flat. Tôi chỉ bổ sung wiki khi cần phát hiện mâu thuẫn giữa các trang (nhóm `conflict`, dù mới có một câu để chứng minh). Tôi sẽ cân nhắc lại lớp tổng hợp (wiki/graph) nếu tài liệu phình to hơn nhiều, có nhiều mâu thuẫn giữa các phiên bản SDK, hoặc cần thường xuyên trả lời câu hỏi tổng hợp trên toàn corpus; kết quả của graph ở đây cũng có thể được cải thiện nếu dùng model trích triple mạnh hơn, vì 19 trang không có triple nào.
