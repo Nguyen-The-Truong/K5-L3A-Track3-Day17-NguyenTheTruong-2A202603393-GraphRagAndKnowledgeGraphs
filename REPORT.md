@@ -6,9 +6,15 @@
 
 ## 0. Đọc repo (mục 0.1)
 
-1. Vì sao benchmark công bằng giữa các hệ thống? Token của các thread song song được cộng vào đâu?
-2. Metadata của một trang trong `data/raw/`; `prev/next`, `links`, `symbols` dùng ở phần nào?
-3. Các loại câu hỏi trong `questions.json`; loại nào bạn đoán flat RAG sẽ thua (ghi lại để đối chiếu ở mục 7)?
+**0.1. Tính công bằng và cơ chế cộng dồn token song song.** Benchmark công bằng vì mọi hệ thống đều gọi chung một hàm `chat()`, dùng cùng một model và cùng giới hạn `max_tokens`; biến số duy nhất thay đổi giữa các hệ thống là phần ngữ cảnh đưa vào prompt. Khi chạy đa luồng qua `imap`, mỗi thread con duy trì một bộ đếm `Usage` độc lập theo luồng (`usage()`), sau đó `_merge` gộp số token và số lời gọi của các thread con vào bộ đếm của thread cha (dưới khoá `_lock` để tránh xung đột giữa các thread). Cơ chế tách rồi gộp này tránh lẫn lộn hay mất dữ liệu khi chạy song song, và cho phép đo chi phí token cho từng câu hỏi.
+
+**0.2. Metadata của trang và mục đích sử dụng.** Mỗi file markdown trong `data/raw/` có các trường `url`, `title`, `section`, `prev`, `next`, `links` và `symbols`. Trong pipeline:
+- `title`: làm tiền tố breadcrumb trong chunking (Part 2) và thông tin nhận diện trang trong prompt (Part 4, 5).
+- `section`: lọc các cặp trang khác section khi tìm trùng lặp (Part 4) và tạo cạnh `IN_SECTION` (Part 5).
+- `links` và `next`: dùng cho tool `follow_links` (Part 3) và các cạnh `LINKS_TO`, `NEXT` trong đồ thị (Part 5).
+- `symbols`: tạo các nút Symbol/Object cùng các cạnh `MENTIONS` và `MEMBER_OF` ở lớp deterministic (Part 5).
+
+**0.3. Các loại câu hỏi và dự đoán điểm yếu của flat RAG.** `questions.json` có 25 câu thuộc 6 loại: `single_hop` (13), `multi_hop` (4), `cross_component` (3), `aggregation` (2), `unanswerable` (2) và `conflict` (1). Dự đoán (để đối chiếu ở mục 7): flat RAG làm tốt ở `single_hop` nhưng thua ở các nhóm cần tổng hợp hoặc đối chiếu thông tin từ nhiều trang như `multi_hop`, `cross_component`, `aggregation` và `conflict`. Nguyên nhân là truy xuất top-k cố định theo độ khớp từ khoá dễ bỏ sót một phần trang đích (q09, q10, q18 chỉ tìm được 1/2 gold page) hoặc chỉ kéo về một phía của thông tin mâu thuẫn.
 
 ## 1. Khám phá corpus
 
@@ -85,23 +91,58 @@ Nhận xét: so với flat, agentic tốn thêm 1 đến 3 lời gọi LLM và l
 
 ## 4. Compiled wiki
 
-- Dòng `CONFLICT:` tìm được (trích nguyên văn) và kết quả kiểm tra trên trang gốc: …
+- Dòng `CONFLICT:` tìm được (trích nguyên văn, từ `data/wiki/_lint.md`, topic `export`):
+  > CONFLICT: PDF export needs no dependency [graph-nexus-features-pdf-export] vs Nexus PDF export uses PDFKit and can also use SVG-to-PDFKit [graph-nexus-integrations-third-party-libraries].
+
+  **Kiểm tra trên trang gốc.** Wiki đã tìm ra đúng mâu thuẫn PDF này: `graph-nexus-features-pdf-export` (dòng 20) khẳng định không có phụ thuộc ("the PDF writer is built into Nexus"), đối nghịch với `graph-nexus-about-security` (dòng 27) và `graph-nexus-integrations-third-party-libraries` (dòng 25) nêu việc dùng PDFKit.
+
+- **Kiểm tra mẫu 6 dòng `CONFLICT` trên trang gốc** (trong tổng số 21 dòng): 3 mâu thuẫn thật và 3 trường hợp báo thừa (tỉ lệ báo thừa 3/6 trong mẫu; không ngoại suy cho toàn bộ 21 dòng).
+  - Mâu thuẫn thật: (1) PDF như trên; (2) map mode/Leaflet: `site.md` (dòng 94) nói Leaflet "ships inside the package and loads only when you switch a chart to a map", còn `graph-nexus-basics-map-mode` (dòng 22) nói "you need to load Leaflet.js into the page before showing the map"; (3) obfuscation: `graph-nexus-about-security` (dòng 22) nói mã nguồn "is obfuscated and minified before distribution", còn `graph-nexus-timeline-js-obfuscation-requirements` (dòng 12) nói "ships readable ES-module source and does not require obfuscation".
+  - Báo thừa: (1) 3d-view "left-drag rotates" so với "Drag to rotate" (chỉ khác mức chi tiết); (2) Eigencentrality "không phụ thuộc hướng cạnh" so với "ưu tiên node kết nối tốt" (hai khía cạnh bổ sung nhau); (3) Eigencentrality so với PageRank (hai khái niệm khác nhau, PageRank là biến thể có xét hướng).
+  - Nguyên nhân model hay báo thừa (rút ra từ 3 trường hợp trên): model dễ coi các khác biệt không đối nghịch là mâu thuẫn thực sự: khác nhau về mức độ chi tiết, hai khía cạnh bổ sung cho nhau, hoặc so sánh hai khái niệm khác nhau. Prompt `COMPILE_SYSTEM` yêu cầu so sánh facts giữa các trang khác nhau, và model lite (`gemini-3.5-flash-lite`) kém tinh tế hơn model lớn khi phân biệt.
 - Chi phí index wiki (`out/index_costs.json`): 122 lời gọi (100 fast + 22 strong), 174.472 token vào / 40.360 token ra, 432 giây LLM, khoảng 0,09 USD theo bảng giá cấu hình trong `.env` (giá tham khảo, không phải hoá đơn thật); 16 trang gần trùng bị loại khỏi bước biên dịch, 22 bài wiki, 21 dòng `CONFLICT`.
 
 ## 5. Knowledge graph
 
-| Loại node / quan hệ | Số lượng | Lớp |
-|---|---|---|
-| … | … | … |
+**Quy mô và phân bố.** Đồ thị hoàn chỉnh có 659 node và 2.467 cạnh; trích được 357 triple hợp lệ từ 91/110 trang. Trong 19 trang không có triple hợp lệ, có 9 trang demo (`examples-*`) rất ngắn (105 đến 297 ký tự); 10 trang còn lại chưa rõ nguyên nhân (có thể LLM không trích được triple nào, hoặc các triple sinh ra đều bị bộ lọc ontology/evidence loại).
 
-- Tỉ lệ triple bị loại: sai ontology …%, sai evidence …%.
-- 3 triple hữu ích nhất: …
-- 1 triple sai lọt qua bộ lọc, và vì sao lọt: …
+| Loại node | Số lượng |
+|---|---|
+| Symbol | 266 |
+| Page | 110 |
+| Option | 82 |
+| Feature | 54 |
+| Method | 36 |
+| Library | 28 |
+| Value | 24 |
+| Component | 18 |
+| Object | 12 |
+| Event | 12 |
+| Section | 11 |
+| Mode | 6 |
+
+| Lớp | Số cạnh | Quan hệ |
+|---|---|---|
+| deterministic | 1.252 | `MENTIONS`, `LINKS_TO`, `MEMBER_OF`, `IN_SECTION`, `NEXT` |
+| derived | 858 | `MENTIONED_IN`, `RELATED` |
+| llm | 357 | `CONFIGURED_BY` 129, `PART_OF` 90, `REQUIRES` 82, `DEFAULT_IS` 27, `INCOMPATIBLE_WITH` 9, `ALTERNATIVE_TO` 8, `REPLACED_BY` 7, `IGNORES` 5 |
+
+**Giới hạn thống kê tỉ lệ loại bỏ.** Quá trình trích xuất bị gián đoạn giữa chừng và tận dụng kết quả cache từ các lần chạy trước, nên biến đếm `REJECTED_STATS` ở mức module chỉ ghi nhận lượt chạy sau cùng, không phản ánh đầy đủ số triple bị loại qua toàn bộ 110 trang. Vì vậy báo cáo này không đưa ra tỉ lệ loại bỏ theo phần trăm.
+
+**3 triple hữu ích tiêu biểu:**
+- `map mode -[REQUIRES]-> Leaflet` [about-security]: chỉ rõ điều kiện phụ thuộc thư viện ngoài của chế độ bản đồ, vốn nằm rải ở trang bảo mật thay vì trang hướng dẫn bản đồ.
+- `3D View -[INCOMPATIBLE_WITH]-> map mode` [3d-view]: ghi nhận trực tiếp ràng buộc xung đột giữa hai chế độ hiển thị, giúp trả lời chính xác các câu hỏi về khả năng kết hợp tính năng.
+- `bind -[REPLACED_BY]-> on` [events-basics]: nắm bắt quan hệ thay thế API, hỗ trợ các câu hỏi về migration hoặc phương thức đã lỗi thời.
+
+**1 triple sai lọt lưới:** `GraphNexus.create -[REQUIRES]-> Chart` [api] (hoặc `link-aggregation -[REQUIRES]-> aggregateLinks` [examples-aggregatedlinks]). Bộ lọc `evidence_ok` chỉ kiểm tra chuỗi trích dẫn có tồn tại nguyên văn trong trang, không kiểm tra được ngữ nghĩa logic. Vì vậy quan hệ trả về kiểu dữ liệu (`Chart`) hoặc kích hoạt sự kiện (`aggregateLinks`) bị LLM gán nhầm thành quan hệ phụ thuộc bắt buộc `REQUIRES`.
 
 ## 6. GraphRAG
 
-- q11: trang nào lọt vào subgraph? So với top-6 của flat: …
-- Bỏ hub cut-off thì sao (số node, chất lượng câu trả lời): …
+**Truy xuất trên q11** ("Does PDF export in Nexus require any third-party library?"). Mở rộng đồ thị cho subgraph 144 node và 337 cạnh, đưa về top-6 trang: `third-party-libraries`, `plain-javascript`, `pdf-export`, `upgrading`, `about-security` và `timeline-js-export`. GraphRAG đạt 3/3 gold page (`pdf-export`, `third-party-libraries`, `about-security`), tương đương top-6 của flat ở chỉ số page recall.
+
+**Vì sao câu trả lời chỉ nêu một phía** ("Yes, PDFKit"). Trong 40 dòng fact đưa vào prompt có 13 dòng liên quan PDF, phần lớn mang quan hệ `REQUIRES` (từ các trang `upgrading`, `plain-javascript`, `webpack`, `rollup`). Ngoài ra, `textualize` chỉ lấy một đoạn BM25 tốt nhất cho mỗi trang; đoạn của trang `pdf-export` lọt vào ngữ cảnh là chunk `PDF Export > Introduction` thay vì `PDF Export > Dependencies` (chứa câu "built into Nexus, nothing extra to install"). Thiếu câu khẳng định không cần thư viện ngoài này, mô hình chỉ thấy bằng chứng một chiều và kết luận cần PDFKit.
+
+TODO (bạn tự điền sau khi chạy): bỏ hub cut-off thì sao (số node, chất lượng câu trả lời). Cách làm: tạm đặt `HUB_DEGREE` rất lớn, chạy `python -m kb.graph_rag "Does PDF export require any third-party library?"`, ghi số node và nhận xét, rồi trả `HUB_DEGREE` về 40.
 
 ## 7. Benchmark
 
